@@ -16,6 +16,8 @@ extern int Devices_enable_h_patch;
 extern int Devices_enable_p_patch;
 extern int Devices_enable_r_patch;
 extern int Devices_enable_b_patch;
+/* The BASIC (no video) build's E: and K: on stdio: off with -nopatchall. */
+extern int Devices_enable_ek_patch;
 
 extern char Devices_atari_h_dir[4][FILENAME_MAX];
 extern int Devices_h_read_only;

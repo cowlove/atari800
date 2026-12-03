@@ -2391,6 +2391,7 @@ int Devices_enable_h_patch = TRUE;
 int Devices_enable_p_patch = TRUE;
 int Devices_enable_r_patch = FALSE;
 int Devices_enable_b_patch = FALSE;
+int Devices_enable_ek_patch = TRUE;
 
 /* Devices_PatchOS is called by ESC_PatchOS to modify standard device
    handlers in Atari OS. It puts escape codes at beginnings of OS routines,
@@ -2491,17 +2492,27 @@ int Devices_PatchOS(void)
 				patched = TRUE;
 			}
 #ifdef BASIC
-			else
+			else if (Devices_enable_ek_patch)
 				ESC_AddEscRts((UWORD) (MEMORY_dGetWord(devtab + Devices_TABLE_WRIT) + 1),
 				                   ESC_EHWRIT, Devices_E_Write);
-			ESC_AddEscRts((UWORD) (MEMORY_dGetWord(devtab + Devices_TABLE_READ) + 1),
-			                   ESC_EHREAD, Devices_E_Read);
-			patched = TRUE;
+			else
+				ESC_Remove(ESC_EHWRIT);
+			if (Devices_enable_ek_patch || BINLOAD_loading_basic) {
+				ESC_AddEscRts((UWORD) (MEMORY_dGetWord(devtab + Devices_TABLE_READ) + 1),
+				                   ESC_EHREAD, Devices_E_Read);
+				patched = TRUE;
+			}
+			else
+				ESC_Remove(ESC_EHREAD);
 			break;
 		case 'K':
-			ESC_AddEscRts((UWORD) (MEMORY_dGetWord(devtab + Devices_TABLE_READ) + 1),
-			                   ESC_KHREAD, Devices_K_Read);
-			patched = TRUE;
+			if (Devices_enable_ek_patch) {
+				ESC_AddEscRts((UWORD) (MEMORY_dGetWord(devtab + Devices_TABLE_READ) + 1),
+				                   ESC_KHREAD, Devices_K_Read);
+				patched = TRUE;
+			}
+			else
+				ESC_Remove(ESC_KHREAD);
 			break;
 #endif
 		default:

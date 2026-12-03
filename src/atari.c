@@ -625,7 +625,8 @@ int Atari800_Initialise(int *argc, char *argv[])
 		else if (strcmp(argv[i], "-nopatch") == 0)
 			ESC_enable_sio_patch = FALSE;
 		else if (strcmp(argv[i], "-nopatchall") == 0)
-			ESC_enable_sio_patch = Devices_enable_h_patch = Devices_enable_p_patch = Devices_enable_r_patch = FALSE;
+			ESC_enable_sio_patch = Devices_enable_h_patch = Devices_enable_p_patch = Devices_enable_r_patch
+				= Devices_enable_ek_patch = FALSE;
 		else if (strcmp(argv[i], "-pal") == 0)
 			Atari800_tv_mode = Atari800_TV_PAL;
 		else if (strcmp(argv[i], "-ntsc") == 0)
