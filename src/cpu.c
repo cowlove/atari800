@@ -130,6 +130,8 @@ static void CPU_PBIObservedPutByte(UWORD addr, UBYTE byte)
 	MEMORY_PutByte(addr, byte);
 	if (addr == 0xd830 || addr == 0xd840)
 		PBI_CSIM_ControlBlockWrite(addr, byte);
+	else if (addr == 0xd40e)
+		PBI_CSIM_NmienWrite(byte);
 }
 
 static void CPU_PBIObservedDirectPutByte(UWORD addr, UBYTE byte)
@@ -137,6 +139,8 @@ static void CPU_PBIObservedDirectPutByte(UWORD addr, UBYTE byte)
 	MEMORY_dPutByte(addr, byte);
 	if (addr == 0xd830 || addr == 0xd840)
 		PBI_CSIM_ControlBlockWrite(addr, byte);
+	else if (addr == 0xd40e)
+		PBI_CSIM_NmienWrite(byte);
 }
 
 #undef MEMORY_PutByte

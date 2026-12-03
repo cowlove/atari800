@@ -355,6 +355,11 @@ void PBI_CSIM_ControlBlockWrite(UWORD addr, UBYTE byte)
 	}
 }
 
+void PBI_CSIM_NmienWrite(UBYTE byte)
+{
+	csim_board_nmien_write(byte);
+}
+
 void PBI_CSIM_CycleTick(unsigned int cycles)
 {
 	csim_board_tick(cycles);
