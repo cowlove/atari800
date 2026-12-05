@@ -784,7 +784,9 @@ void CPU_GO(int limit)
 		   cycle burnt, as a halted 6502 waits. Approximate: only at
 		   instruction boundaries, and ANTIC's NMIs aren't held off. */
 		if (csim_board_halted() || csim_board_reset_held()) {
-			csim_board_halt_cycle();
+			/* A 6502 held by RDY repeats its pending read: the opcode
+			   fetch at PC. */
+			csim_board_halt_cycle_at(GET_PC());
 			ANTIC_xpos++;
 			CPU_CSIM_Tick(1, 1);
 			continue;
