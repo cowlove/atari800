@@ -90,9 +90,21 @@
    hardware, so the $D830/$D840 interception below is left out. */
 #include "csim_atari800.h"
 
+/* The read a halted 6502 repeats. RDY stops the 6502 at its first read
+   cycle after halt_ asserts, mid-instruction too (JSR's high operand byte
+   after its pushes, the opcode fetch after a store). atari800 can't stop
+   inside an instruction for long (ANTIC's line work runs between them), so
+   the instruction finishes and the stall at the next boundary repeats that
+   first read's address: the hold looks right on the bus, though the
+   instruction's later reads (only JSR's high byte, BRK's vector) came
+   before it. -1: none (repeat the opcode fetch at PC). */
+static int csim_held_addr = -1;
+
 static UBYTE CPU_CSIM_BusGetByte(UWORD addr)
 {
 	UBYTE data;
+	if (csim_held_addr < 0 && csim_board_halted_peek())
+		csim_held_addr = addr;
 	if (csim_board_bus_cycle(addr, TRUE, &data))
 		return data;
 	return MEMORY_attrib[addr] == MEMORY_HARDWARE ? MEMORY_HwGetByte(addr, FALSE) : MEMORY_mem[addr];
@@ -266,6 +278,15 @@ static int service_pokey_irq;
 		ANTIC_xpos++; \
 	}
 #endif /* PAGED_ATTRIB */
+#elif defined(CSIM_BUS_CYCLE)
+/* Bus-cycle mode: the board sees every bus cycle, so both writes, as a
+   6502 makes them (a $D301 RMW halts at the first; the second goes through,
+   RDY doesn't stop writes). Not on ANTIC ($D4xx), as above: a dummy write
+   to WSYNC would stall twice in atari800. */
+#define RMW_GetByte(x, addr) \
+	x = MEMORY_GetByte(addr); \
+	if (((addr) & 0xff00) != 0xd400) \
+		MEMORY_PutByte(addr, x);
 #else /* NEW_CYCLE_EXACT */
 /* Don't emulate the first write */
 #define RMW_GetByte(x, addr) x = MEMORY_GetByte(addr);
@@ -781,12 +802,16 @@ void CPU_GO(int limit)
 		/* The board holds halt_ (csim/a800/csim_atari800.cpp), or its
 		   Sidecar holds RESET (csim_atari_reset.cpp): no instruction.
 		   One idle bus cycle, core 0's tick (it releases the halt), one CPU
-		   cycle burnt, as a halted 6502 waits. Approximate: only at
-		   instruction boundaries, and ANTIC's NMIs aren't held off. */
+		   cycle burnt, as a halted 6502 waits. Approximate: the stall is at
+		   the instruction boundary, repeating the held read's address
+		   (csim_held_addr), and ANTIC's NMIs aren't held off. */
+		if (!csim_board_halted_peek())
+			csim_held_addr = -1;	/* released: the next hold starts afresh */
 		if (csim_board_halted() || csim_board_reset_held()) {
-			/* A 6502 held by RDY repeats its pending read: the opcode
+			/* A 6502 held by RDY repeats its pending read: the first
+			   read since halt_ asserted (csim_held_addr), else the opcode
 			   fetch at PC. */
-			csim_board_halt_cycle_at(GET_PC());
+			csim_board_halt_cycle_at(csim_held_addr >= 0 ? (UWORD) csim_held_addr : GET_PC());
 			ANTIC_xpos++;
 			CPU_CSIM_Tick(1, 1);
 			continue;
@@ -1198,6 +1223,9 @@ void CPU_GO(int limit)
 		DONE;
 
 	OPCODE(08)				/* PHP */
+#ifdef CSIM_BUS_CYCLE
+		MEMORY_dGetByte(GET_PC());	/* the 6502's dummy read of the next byte */
+#endif
 		PHPB1;
 		DONE;
 
@@ -1318,9 +1346,21 @@ void CPU_GO(int limit)
 			CPU_remember_jmp_curpos = (CPU_remember_jmp_curpos + 1) % CPU_REMEMBER_JMP_STEPS;
 			MONITOR_ret_nesting++;
 #endif
+#if defined(CSIM_BUS_CYCLE) && !defined(PC_PTR) && !defined(PREFETCH_CODE)
+			/* The 6502's order: the low operand byte, a stack read, the
+			   pushes, then the high byte (held there if a push halts). */
+			{
+				UWORD lo = MEMORY_dGetByte(GET_PC());
+				MEMORY_dGetByte(0x0100 + S);
+				PHW(retaddr);
+				SET_PC(lo | (MEMORY_dGetByte(retaddr) << 8));
+			}
+		}
+#else
 			PHW(retaddr);
 		}
 		SET_PC(OP_WORD);
+#endif
 		DONE;
 
 	OPCODE(21)				/* AND (ab,x) */
@@ -1544,6 +1584,9 @@ void CPU_GO(int limit)
 		DONE;
 
 	OPCODE(48)				/* PHA */
+#ifdef CSIM_BUS_CYCLE
+		MEMORY_dGetByte(GET_PC());	/* the 6502's dummy read of the next byte */
+#endif
 		PH(A);
 		DONE;
 
@@ -1940,7 +1983,13 @@ void CPU_GO(int limit)
 		BRANCH(!C)
 
 	OPCODE(91)				/* STA (ab),y */
+#if defined(CSIM_BUS_CYCLE) && !defined(PREFETCH_CODE)
+		addr = GET_CODE_BYTE(); addr = zGetWord(addr);
+		MEMORY_dGetByte((addr & 0xff00) | ((addr + Y) & 0xff));	/* the dummy read */
+		addr += Y;
+#else
 		INDIRECT_Y;
+#endif
 		MEMORY_PutByte(addr, A);
 		DONE;
 
@@ -1983,7 +2032,13 @@ void CPU_GO(int limit)
 		DONE;
 
 	OPCODE(99)				/* STA abcd,y */
+#if defined(CSIM_BUS_CYCLE) && !defined(PREFETCH_CODE)
+		addr = PEEK_CODE_WORD(); PC += 2;
+		MEMORY_dGetByte((addr & 0xff00) | ((addr + Y) & 0xff));	/* the dummy read */
+		addr += Y;
+#else
 		ABSOLUTE_Y;
+#endif
 		MEMORY_PutByte(addr, A);
 		DONE;
 
@@ -2019,7 +2074,13 @@ void CPU_GO(int limit)
 		DONE;
 
 	OPCODE(9d)				/* STA abcd,x */
+#if defined(CSIM_BUS_CYCLE) && !defined(PREFETCH_CODE)
+		addr = PEEK_CODE_WORD(); PC += 2;
+		MEMORY_dGetByte((addr & 0xff00) | ((addr + X) & 0xff));	/* the dummy read */
+		addr += X;
+#else
 		ABSOLUTE_X;
+#endif
 		MEMORY_PutByte(addr, A);
 		DONE;
 
