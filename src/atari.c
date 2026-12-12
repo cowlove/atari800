@@ -1162,6 +1162,19 @@ UNALIGNED_STAT_DEF(memory_write_word_stat)
 UNALIGNED_STAT_DEF(memory_read_aligned_word_stat)
 UNALIGNED_STAT_DEF(memory_write_aligned_word_stat)
 
+/* csim (csim/a800's CSIM_SCREENSHOT): the screen as ANTIC and GTIA drew it
+   last, to a file. 0 where nothing is drawn (the BASIC build). */
+int CSIM_SaveScreen(const char *filename);
+int CSIM_SaveScreen(const char *filename)
+{
+#if !defined(BASIC) && !defined(CURSES_BASIC) && defined(SCREENSHOTS)
+	return Screen_SaveScreenshot(filename, FALSE);
+#else
+	(void) filename;
+	return 0;
+#endif
+}
+
 int Atari800_Exit(int run_monitor)
 {
 	int restart;

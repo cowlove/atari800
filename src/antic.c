@@ -48,6 +48,27 @@
 #include "cycle_map.h"
 #endif
 
+#ifdef CSIM_BUS_CYCLE
+/* csim bus-cycle mode: ANTIC reads the board's memory map as the CPU does
+   (csim_bus.h's CSIM_BusPeekByte()): the display list, the screen, the
+   character sets, player/missile graphics. atari800's PAGED_MEM paths read
+   every byte through MEMORY_dGetByte(), the hook; its default paths read
+   MEMORY_mem through pointers, which miss the board's cartridges, extended
+   banks and base RAM outside MEMORY_mem. (Only antic.c: memory.c and the
+   rest stay as built.) */
+#include "csim_bus.h"
+#ifndef PAGED_MEM
+#define PAGED_MEM 1
+#endif
+#undef MEMORY_GetByte
+#undef MEMORY_dGetByte
+#define MEMORY_GetByte(addr) CSIM_BusPeekByte((UWORD) (addr))
+#define MEMORY_dGetByte(addr) CSIM_BusPeekByte((UWORD) (addr))
+#define CSIM_ANTIC_HOOKED 1   /* ANTIC_xe_ptr: CSIM_BusPeekByte()'s fallback */
+#else
+#define CSIM_ANTIC_HOOKED 0
+#endif
+
 #define LCHOP 3			/* do not build leftmost 0..3 characters in wide mode */
 #define RCHOP 3			/* do not build rightmost 0..3 characters in wide mode */
 
@@ -815,49 +836,62 @@ static void pmg_dma(void)
 	/* VDELAY bit set == GTIA ignores PMG DMA in even lines */
 	if (ANTIC_player_dma_enabled) {
 		if (ANTIC_player_gra_enabled) {
+#ifdef CSIM_BUS_CYCLE
+			/* the board's map, byte by byte (base[] below) */
+			UWORD base_addr;
+#define base(off) CSIM_BusPeekByte((UWORD) (base_addr + (off)))
+			if (singleline) {
+				base_addr = (UWORD) (pmbase_s + ANTIC_ypos);
+#else
 			const UBYTE *base;
+#define base(off) base[off]
 			if (singleline) {
 				if (ANTIC_xe_ptr != NULL && pmbase_s < 0x8000 && pmbase_s >= 0x4000)
 					base = ANTIC_xe_ptr + pmbase_s - 0x4000 + ANTIC_ypos;
 				else
 					base = MEMORY_mem + pmbase_s + ANTIC_ypos;
+#endif
 				if (ANTIC_ypos & 1) {
-					GTIA_GRAFP0 = base[0x400];
-					GTIA_GRAFP1 = base[0x500];
-					GTIA_GRAFP2 = base[0x600];
-					GTIA_GRAFP3 = base[0x700];
+					GTIA_GRAFP0 = base(0x400);
+					GTIA_GRAFP1 = base(0x500);
+					GTIA_GRAFP2 = base(0x600);
+					GTIA_GRAFP3 = base(0x700);
 				}
 				else {
 					if ((GTIA_VDELAY & 0x10) == 0)
-						GTIA_GRAFP0 = base[0x400];
+						GTIA_GRAFP0 = base(0x400);
 					if ((GTIA_VDELAY & 0x20) == 0)
-						GTIA_GRAFP1 = base[0x500];
+						GTIA_GRAFP1 = base(0x500);
 					if ((GTIA_VDELAY & 0x40) == 0)
-						GTIA_GRAFP2 = base[0x600];
+						GTIA_GRAFP2 = base(0x600);
 					if ((GTIA_VDELAY & 0x80) == 0)
-						GTIA_GRAFP3 = base[0x700];
+						GTIA_GRAFP3 = base(0x700);
 				}
 			}
 			else {
+#ifdef CSIM_BUS_CYCLE
+				base_addr = (UWORD) (pmbase_d + (ANTIC_ypos >> 1));
+#else
 				if (ANTIC_xe_ptr != NULL && pmbase_d < 0x8000 && pmbase_d >= 0x4000)
 					base = ANTIC_xe_ptr + (pmbase_d - 0x4000) + (ANTIC_ypos >> 1);
 				else
 					base = MEMORY_mem + pmbase_d + (ANTIC_ypos >> 1);
+#endif
 				if (ANTIC_ypos & 1) {
-					GTIA_GRAFP0 = base[0x200];
-					GTIA_GRAFP1 = base[0x280];
-					GTIA_GRAFP2 = base[0x300];
-					GTIA_GRAFP3 = base[0x380];
+					GTIA_GRAFP0 = base(0x200);
+					GTIA_GRAFP1 = base(0x280);
+					GTIA_GRAFP2 = base(0x300);
+					GTIA_GRAFP3 = base(0x380);
 				}
 				else {
 					if ((GTIA_VDELAY & 0x10) == 0)
-						GTIA_GRAFP0 = base[0x200];
+						GTIA_GRAFP0 = base(0x200);
 					if ((GTIA_VDELAY & 0x20) == 0)
-						GTIA_GRAFP1 = base[0x280];
+						GTIA_GRAFP1 = base(0x280);
 					if ((GTIA_VDELAY & 0x40) == 0)
-						GTIA_GRAFP2 = base[0x300];
+						GTIA_GRAFP2 = base(0x300);
 					if ((GTIA_VDELAY & 0x80) == 0)
-						GTIA_GRAFP3 = base[0x380];
+						GTIA_GRAFP3 = base(0x380);
 				}
 			}
 		}
@@ -866,7 +900,8 @@ static void pmg_dma(void)
 	if (ANTIC_missile_dma_enabled) {
 		if (ANTIC_missile_gra_enabled) {
 			UBYTE data;
-			if (ANTIC_xe_ptr != NULL && pmbase_s < 0x8000 && pmbase_s >= 0x4000)
+#undef base
+			if (ANTIC_xe_ptr != NULL && pmbase_s < 0x8000 && pmbase_s >= 0x4000 && !CSIM_ANTIC_HOOKED)
 				data = ANTIC_xe_ptr[singleline ? pmbase_s + ANTIC_ypos + 0x300 - 0x4000 : pmbase_d + (ANTIC_ypos >> 1) + 0x180 - 0x4000];
 			else
 				data = MEMORY_dGetByte(singleline ? pmbase_s + ANTIC_ypos + 0x300 : pmbase_d + (ANTIC_ypos >> 1) + 0x180);
@@ -1509,7 +1544,9 @@ static void draw_antic_2_dmactl_bug(int nchars, const UBYTE *antic_memptr, UWORD
 {
 	INIT_BACKGROUND_6
 	INIT_ANTIC_2
+#ifndef PAGED_MEM
 	(void)chptr; /* suppress GCC -Wunused-but-set-variable warning */
+#endif
 	INIT_HIRES
 
 	CHAR_LOOP_BEGIN
@@ -2766,7 +2803,7 @@ UBYTE ANTIC_GetDLByte(UWORD *paddr)
 {
 	int addr = *paddr;
 	UBYTE result;
-	if (ANTIC_xe_ptr != NULL && addr < 0x8000 && addr >= 0x4000)
+	if (ANTIC_xe_ptr != NULL && addr < 0x8000 && addr >= 0x4000 && !CSIM_ANTIC_HOOKED)
 		result = ANTIC_xe_ptr[addr - 0x4000];
 	else
 		result = MEMORY_GetByte((UWORD) addr);

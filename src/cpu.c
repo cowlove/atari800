@@ -89,6 +89,7 @@
    switches. PBI requests reach it through its bus monitor, as on the
    hardware, so the $D830/$D840 interception below is left out. */
 #include "csim_atari800.h"
+#include "csim_bus.h"   /* the board's map: CSIM_BusGetByte(), CSIM_BusPutByte() */
 
 /* The read a halted 6502 repeats. RDY stops the 6502 at its first read
    cycle after halt_ asserts, mid-instruction too (JSR's high operand byte
@@ -102,22 +103,14 @@ static int csim_held_addr = -1;
 
 static UBYTE CPU_CSIM_BusGetByte(UWORD addr)
 {
-	UBYTE data;
 	if (csim_held_addr < 0 && csim_board_halted_peek())
 		csim_held_addr = addr;
-	if (csim_board_bus_cycle(addr, TRUE, &data))
-		return data;
-	return MEMORY_attrib[addr] == MEMORY_HARDWARE ? MEMORY_HwGetByte(addr, FALSE) : MEMORY_mem[addr];
+	return CSIM_BusGetByte(addr);
 }
 
 static void CPU_CSIM_BusPutByte(UWORD addr, UBYTE byte)
 {
-	if (csim_board_bus_cycle(addr, FALSE, &byte))
-		return;
-	if (MEMORY_attrib[addr] == MEMORY_RAM)
-		MEMORY_mem[addr] = byte;
-	else if (MEMORY_attrib[addr] == MEMORY_HARDWARE)
-		MEMORY_HwPutByte(addr, byte);
+	CSIM_BusPutByte(addr, byte);
 }
 
 #undef MEMORY_GetByte
